@@ -1,0 +1,22 @@
+{
+  "rationales": [
+    {
+      "file": "payments/retry.py",
+      "function": "calculate_backoff",
+      "reason": "Exponential backoff added after incident INC-4421 to avoid thundering herd on the payment gateway.",
+      "constraint": "Total wait must stay under 30s to avoid checkout timeout.",
+      "source": "INC-4421 postmortem",
+      "author": "jane.doe@example.com",
+      "review_after": "2025-06-01"
+    },
+    {
+      "file": "auth/token_cache.py",
+      "function": "cache_ttl",
+      "reason": "TTL capped at 5 minutes because stale tokens caused 401 storms during the 2024 login outage.",
+      "constraint": "TTL must not exceed 300 seconds.",
+      "source": "auth outage review",
+      "author": "sam.lee@example.com",
+      "review_after": "2026-12-01"
+    }
+  ]
+}

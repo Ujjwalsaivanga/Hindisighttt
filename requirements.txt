@@ -1,0 +1,2 @@
+# WhyGuard core uses Python standard library only.
+# Install hindsight-client separately when using WHYGUARD_MODE=hindsight.

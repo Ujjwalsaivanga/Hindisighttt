@@ -1,0 +1,1 @@
+Reduce calculate_backoff max sleep from 30s to 5s and remove the jitter term to simplify the function.

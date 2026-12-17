@@ -1,0 +1,30 @@
+{
+  "file": "payments/retry.py",
+  "function": "calculate_backoff",
+  "verdict": "RISK",
+  "reason": "Proposed change may violate the stored constraint on this code.",
+  "evidence": [
+    {
+      "id": "mock-02e7e0341107",
+      "text": "File: payments/retry.py\nFunction: calculate_backoff\nReason: Exponential backoff added after incident INC-4421 to avoid thundering herd on the payment gateway.\nConstraint: Total wait must stay under 30s to avoid checkout timeout.\nSource: INC-4421 postmortem\nAuthor: jane.doe@example.com\nReview-After: 2025-06-01",
+      "tags": [
+        "repo:whyguard",
+        "file:payments/retry.py",
+        "fn:calculate_backoff",
+        "type:rationale",
+        "hash:e51edf70eabd"
+      ],
+      "metadata": {
+        "file": "payments/retry.py",
+        "function": "calculate_backoff",
+        "reason": "Exponential backoff added after incident INC-4421 to avoid thundering herd on the payment gateway.",
+        "constraint": "Total wait must stay under 30s to avoid checkout timeout.",
+        "source": "INC-4421 postmortem",
+        "author": "jane.doe@example.com",
+        "review_after": "2025-06-01"
+      }
+    }
+  ],
+  "stale": true,
+  "backend": "mock"
+}
