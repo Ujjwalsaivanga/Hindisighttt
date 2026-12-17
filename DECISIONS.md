@@ -1,19 +1,15 @@
 # Architecture & Build Decisions
 
-1. **Hindsight SDK & API Verification (`UNVERIFIED`)**:
-   - `UNVERIFIED: hindsight-client` and `UNVERIFIED: hindsight-api` are not installed in the local Python 3.14.7 environment.
-   - Per `MASTER.md` Section 2 & Section 6, no Hindsight API signatures, endpoints, or ports were guessed. `HindsightBackend` in `wg/adapter.py` raises `NotImplementedError("UNVERIFIED: hindsight_client SDK not verified in this environment")` for `retain`/`recall`/`reflect`, and checks `importlib.util.find_spec("hindsight_client")` plus `HINDSIGHT_API_LLM_API_KEY` during health check.
-   - Default mode (`WHYGUARD_MODE` unset) cleanly falls back to `MockBackend` with the required stderr notice: `backend=mock (hindsight unavailable: <reason>)`.
+1. **Hindsight SDK Verification (`hindsight-client==1.3.2`)**:
+   - `hindsight-client==1.3.2` was installed and inspected directly via Python `inspect.signature` (`NOTES_hindsight_api.md`).
+   - `HindsightBackend` in `wg/adapter.py` lazily imports `Hindsight` inside `__init__` and implements `retain`, `recall`, `reflect`, and `get_version` health checks against verified SDK signatures.
+   - `hindsight-api` server CLI is not installed in the local environment (`UNVERIFIED`), so `--backend auto` falls back cleanly to `MockBackend` with stderr diagnostics, while `--backend hindsight` exits `3` when credentials or a running server are missing.
 
-2. **Branch & Workspace**:
-   - Created and checked out branch `ujjwal` as requested.
-   - Kept core dependencies strictly stdlib-only so `whyguard.py` and `selftest` run offline with zero third-party packages.
+2. **Storage & Concurrency (`wg/store.py`)**:
+   - `MockBackend` persists memories in `.whyguard/store.json` (gitignored) using `fcntl.flock` exclusive locking and atomic `tempfile` + `os.replace` writes.
+   - Corrupt store files are automatically backed up to `.whyguard/store.corrupt-<timestamp>.json` with a stderr warning before starting fresh.
 
-3. **MockBackend Determinism & Persistence**:
-   - `MockBackend` stores rationales in `.whyguard/mock_store.json` (gitignored) using UTF-8 (`ensure_ascii=False`) so non-ASCII and emoji characters are preserved.
-   - Deduplication uses `hash:<sha256[:12]>` computed over the normalized rationale payload (`file`, `function`, `reason`, `constraint`, `source`, `author`, `review_after`).
-   - Note on `selftest` item 2: When re-ingesting the same 2-rationale file, `deduped` is `2` (or `>= 1`); `selftest` asserts `deduped >= 1` (and specifically `2` for the 2-item file) and prints `SELFTEST: 10/10 PASS`.
-
-4. **Verdict Parsing & Exit Codes**:
-   - Exit codes strictly follow Section 3: `0` ok, `2` no rationale found (`NO_RATIONALE`), `3` backend unavailable (in `WHYGUARD_MODE=hindsight`), `4` invalid input (bad args, missing/invalid JSON, missing required fields, path traversal, empty `--file`).
-   - `MockBackend.reflect` formats its verdict clearly and `core.py` parses it with case-insensitive word-boundary regexes, stripping markdown and capping `reason`/`explanation` at 400 characters.
+3. **Schema v2 & Conflict Detection**:
+   - Extended schema supports `id`, `repo`, `file`, `function`, `line_range`, `reason`, `constraint`, `source`, `author`, `created_at`, `review_after`, `related`, and `status`.
+   - `related` IDs are verified during `ingest_rationales` against existing memories and the incoming batch; missing references exit `4`.
+   - `why` detects heuristic numeric contradictions (`must be at least` vs `must not exceed`) among active rationales sharing `file` + `function` and reports `CONFLICT` with exit `5`.

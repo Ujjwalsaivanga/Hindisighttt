@@ -1,2 +1,3 @@
-# WhyGuard core uses Python standard library only.
-# Install hindsight-client separately when using WHYGUARD_MODE=hindsight.
+# WhyGuard core CLI and HTTP server use the Python standard library only.
+# Optional real Hindsight backend:
+hindsight-client>=1.3.2  # optional real backend, see NOTES_hindsight_api.md

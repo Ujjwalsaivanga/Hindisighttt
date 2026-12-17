@@ -1,0 +1,15 @@
+diff --git a/docs/notes.md b/docs/notes.md
+--- a/docs/notes.md
++++ b/docs/notes.md
+@@ -1,2 +1,2 @@
+-old note
++remove obsolete note
+diff --git a/payments/retry.py b/payments/retry.py
+--- a/payments/retry.py
++++ b/payments/retry.py
+@@ -18,3 +18,3 @@ def calculate_backoff(attempt: int) -> float:
+-    max_sleep = 30.0
+-    return min(max_sleep, (2 ** attempt) + jitter())
++    max_sleep = 5.0
++    # Reduce max_sleep and drop jitter
++    return min(max_sleep, 2 ** attempt)

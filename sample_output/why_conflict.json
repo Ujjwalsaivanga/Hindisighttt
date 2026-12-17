@@ -1,0 +1,55 @@
+{
+  "file": "orders/idempotency.py",
+  "verdict": "CONFLICT",
+  "stale": false,
+  "conflicts": [
+    {
+      "function": "dedupe_window",
+      "min_id": "whyguard-dedupe_window-99c229b8",
+      "min_constraint": "Dedupe window must be at least 10 minutes.",
+      "max_id": "whyguard-dedupe_window-02a96560",
+      "max_constraint": "Dedupe window must not exceed 5 minutes.",
+      "detail": "Contradicting constraints on dedupe_window: 'Dedupe window must be at least 10 minutes.' vs 'Dedupe window must not exceed 5 minutes.'"
+    }
+  ],
+  "related": [
+    "whyguard-calculate_backoff-a1b2c3d4"
+  ],
+  "rationales": [
+    {
+      "id": "whyguard-dedupe_window-99c229b8",
+      "file": "orders/idempotency.py",
+      "function": "dedupe_window",
+      "line_range": [
+        15,
+        42
+      ],
+      "reason": "Preserve idempotency keys long enough to absorb retried checkout requests.",
+      "constraint": "Dedupe window must be at least 10 minutes.",
+      "source": "checkout retry review",
+      "author": "alex.chen@example.com",
+      "review_after": "2027-01-15",
+      "related": [
+        "whyguard-calculate_backoff-a1b2c3d4"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "whyguard-dedupe_window-02a96560",
+      "file": "orders/idempotency.py",
+      "function": "dedupe_window",
+      "line_range": [
+        15,
+        42
+      ],
+      "reason": "Keep Redis idempotency cache bounded under peak order bursts.",
+      "constraint": "Dedupe window must not exceed 5 minutes.",
+      "source": "cache capacity audit",
+      "author": "priya.nair@example.com",
+      "review_after": "2027-02-01",
+      "related": [],
+      "status": "active"
+    }
+  ],
+  "backend": "mock"
+}

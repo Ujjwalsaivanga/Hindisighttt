@@ -1,8 +1,23 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -uo pipefail
 
-python3 whyguard.py ingest --input sample_input/rationales.json --json
-python3 whyguard.py check --file payments/retry.py --change "rename variable for clarity" --json
-python3 whyguard.py check --file payments/retry.py --change-file sample_input/proposed_change.txt --json
-python3 whyguard.py reevaluate --file payments/retry.py --fact "Payment gateway migrated to provider with 60s timeout." --json
-python3 whyguard.py selftest
+python3 whyguard.py ingest --backend mock --input sample_input/rationales.json --json
+echo "EXIT=$?"
+
+python3 whyguard.py check --backend mock --file payments/retry.py --change-file sample_input/benign_change.txt --json
+echo "EXIT=$?"
+
+python3 whyguard.py check --backend mock --file payments/retry.py --change-file sample_input/proposed_change.txt --json
+echo "EXIT=$?"
+
+python3 whyguard.py check --backend mock --file payments/retry.py --diff-file sample_input/diff.patch --json
+echo "EXIT=$?"
+
+python3 whyguard.py reevaluate --backend mock --file payments/retry.py --fact "Payment gateway migrated to provider with 60s timeout." --json
+echo "EXIT=$?"
+
+python3 whyguard.py why --backend mock orders/idempotency.py --json
+echo "EXIT=$?"
+
+python3 whyguard.py selftest --backend mock
+echo "EXIT=$?"

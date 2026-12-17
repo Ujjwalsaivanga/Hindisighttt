@@ -1,16 +1,17 @@
-"""Memory backend protocol, deterministic MockBackend, and HindsightBackend stub."""
+"""Memory backend protocol, deterministic MockBackend, and real HindsightBackend."""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
+import sys
 import uuid
 from pathlib import Path
 from typing import Any, Protocol
 
 from wg.schema import normalize_tags
+from wg.store import JsonStore
 
 
 class BackendUnavailableError(RuntimeError):
@@ -62,38 +63,49 @@ def _tokenize(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9_]+", text.lower()))
 
 
+def _encode_hindsight_metadata(metadata: dict[str, Any]) -> dict[str, str]:
+    encoded: dict[str, str] = {}
+    for key, value in metadata.items():
+        if value is None:
+            continue
+        if isinstance(value, str):
+            encoded[key] = value
+        else:
+            encoded[key] = json.dumps(value, ensure_ascii=False)
+    return encoded
+
+
+def _decode_hindsight_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
+    if not metadata:
+        return {}
+    decoded: dict[str, Any] = {}
+    for key, value in metadata.items():
+        if key in ("line_range", "related") and isinstance(value, str):
+            try:
+                decoded[key] = json.loads(value)
+                continue
+            except json.JSONDecodeError:
+                pass
+        decoded[key] = value
+    return decoded
+
+
 class MockBackend:
     """Deterministic, offline file-backed memory store for WhyGuard.
 
-    Stores memories in `.whyguard/mock_store.json`. Never touches the network.
+    Stores memories atomically in `.whyguard/store.json`. Never opens a socket.
     """
 
     name = "mock"
 
-    def __init__(self, store_path: Path | None = None) -> None:
-        self.store_path = store_path or (Path.cwd() / ".whyguard" / "mock_store.json")
-
-    def _load(self) -> list[dict[str, Any]]:
-        if not self.store_path.exists():
-            return []
-        try:
-            data = json.loads(self.store_path.read_text(encoding="utf-8"))
-            return data if isinstance(data, list) else []
-        except json.JSONDecodeError:
-            return []
-
-    def _save(self, items: list[dict[str, Any]]) -> None:
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
-        self.store_path.write_text(
-            json.dumps(items, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+    def __init__(self, store_path: Path | None = None, stderr: Any = None) -> None:
+        self.store = JsonStore(store_path=store_path, stderr=stderr)
+        self.store_path = self.store.store_path
 
     def retain(self, content: str, metadata: dict, tags: list[str], context: str) -> str:
-        items = self._load()
         norm_tags = normalize_tags(tags)
-        mem_id = f"mock-{uuid.uuid4().hex[:12]}"
-        items.append(
+        mem_id = str(metadata.get("id") or f"mock-{uuid.uuid4().hex[:12]}")
+        self.store.append_item(
             {
                 "id": mem_id,
                 "text": content,
@@ -102,33 +114,36 @@ class MockBackend:
                 "context": context,
             }
         )
-        self._save(items)
         return mem_id
 
     def recall(self, query: str, tags: list[str], budget: str = "high") -> list[dict]:
-        """Score stored memories by tag match (`file:` / `fn:` first) and keyword overlap."""
-        items = self._load()
+        """Score stored memories by tag overlap (`file:`/`fn:` first) and keyword overlap."""
+        items = self.store.load_items()
         query_tags = set(normalize_tags(tags))
         file_tags = {t for t in query_tags if t.startswith("file:")}
         fn_tags = {t for t in query_tags if t.startswith("fn:")}
         q_tokens = _tokenize(query)
+        q_clean = query.strip()
 
         scored: list[tuple[int, dict[str, Any]]] = []
         for item in items:
             item_tags = set(normalize_tags(item.get("tags", [])))
-            # When querying for a specific file, require that file tag to match.
             if file_tags and not (file_tags & item_tags):
                 continue
 
+            meta = item.get("metadata") or {}
+            item_id = str(meta.get("id") or item.get("id") or "")
+
             score = 0
+            if q_clean and item_id == q_clean:
+                score += 100
             if file_tags & item_tags:
                 score += 10
             if fn_tags and (fn_tags & item_tags):
                 score += 5
             score += len(query_tags & item_tags)
 
-            meta = item.get("metadata") or {}
-            searchable = f"{meta.get('reason', '')} {meta.get('constraint', '')} {item.get('text', '')}"
+            searchable = f"{item_id} {meta.get('reason', '')} {meta.get('constraint', '')} {item.get('text', '')}"
             score += len(q_tokens & _tokenize(searchable))
 
             if score > 0 or not file_tags:
@@ -136,7 +151,7 @@ class MockBackend:
                     (
                         score,
                         {
-                            "id": item["id"],
+                            "id": item_id,
                             "text": item["text"],
                             "tags": item.get("tags", []),
                             "metadata": meta,
@@ -146,6 +161,18 @@ class MockBackend:
 
         scored.sort(key=lambda pair: pair[0], reverse=True)
         return [entry for _, entry in scored[:5]]
+
+    def list_all(self) -> list[dict[str, Any]]:
+        """Return all stored memories formatted consistently with `recall`."""
+        return [
+            {
+                "id": str((item.get("metadata") or {}).get("id") or item.get("id") or ""),
+                "text": item.get("text", ""),
+                "tags": item.get("tags", []),
+                "metadata": item.get("metadata") or {},
+            }
+            for item in self.store.load_items()
+        ]
 
     def reflect(self, query: str, budget: str = "mid") -> str:
         """Apply deterministic keyword rules to the structured reflection prompt."""
@@ -160,7 +187,6 @@ class MockBackend:
                 return "STILL_VALID: New fact confirms the stored rationale and constraint remain valid."
             return "UNCERTAIN: New fact does not conclusively confirm or invalidate the stored rationale."
 
-        # Default: CHECK mode
         change_match = re.search(
             r"proposed_change:\s*(.*?)(?:\nconstraints?:|\nevidence:|\Z)",
             query,
@@ -169,9 +195,15 @@ class MockBackend:
         change_text = (change_match.group(1) if change_match else query).lower()
         change_tokens = _tokenize(change_text)
 
-        constraint_match = re.search(r"constraints?:\s*(.*)", query, re.IGNORECASE | re.DOTALL)
+        constraint_match = re.search(
+            r"constraints?:\s*(.*?)(?:\nevidence:|\Z)",
+            query,
+            re.IGNORECASE | re.DOTALL,
+        )
         has_constraint = bool(
-            constraint_match and constraint_match.group(1).strip() and constraint_match.group(1).strip().lower() != "none"
+            constraint_match
+            and constraint_match.group(1).strip()
+            and constraint_match.group(1).strip().lower() != "none"
         )
 
         has_risky = bool(change_tokens & _RISKY_WORDS)
@@ -185,67 +217,142 @@ class MockBackend:
 
 
 class HindsightBackend:
-    """Adapter for the real Hindsight SDK.
+    """Real Hindsight adapter backed by the verified `hindsight-client` SDK.
 
-    All SDK calls remain unverified until `hindsight-client` is installed and
-    verified against the protocol in NOTES_hindsight_api.md.
+    `hindsight_client` is imported lazily inside `__init__` so offline mock runs
+    never import SDK dependencies.
     """
 
     name = "hindsight"
 
-    @staticmethod
-    def health_check(timeout: float = 2.0) -> tuple[bool, str]:
-        if importlib.util.find_spec("hindsight_client") is None:
-            return False, "hindsight-client package is not installed"
-        if not os.environ.get("HINDSIGHT_API_LLM_API_KEY"):
+    def __init__(
+        self,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        bank_id: str | None = None,
+        timeout: float = 10.0,
+    ) -> None:
+        try:
+            from hindsight_client import Hindsight
+        except ImportError as exc:
+            raise RuntimeError("hindsight-client not installed: pip install hindsight-client") from exc
+
+        self.base_url = (base_url or os.environ.get("HINDSIGHT_BASE_URL") or "http://localhost:8888").rstrip("/")
+        self.api_key = api_key or os.environ.get("HINDSIGHT_API_KEY") or os.environ.get("HINDSIGHT_API_LLM_API_KEY")
+        self.bank_id = bank_id or os.environ.get("HINDSIGHT_BANK_ID") or "whyguard"
+        self.client = Hindsight(base_url=self.base_url, api_key=self.api_key, timeout=timeout)
+
+    def close(self) -> None:
+        self.client.close()
+
+    @classmethod
+    def health_check(cls, timeout: float = 2.0) -> tuple[bool, str]:
+        """Verify SDK availability, required credentials, and server reachability."""
+        try:
+            from hindsight_client import Hindsight  # noqa: F401
+        except ImportError:
+            return False, "hindsight-client not installed: pip install hindsight-client"
+
+        api_key = os.environ.get("HINDSIGHT_API_KEY") or os.environ.get("HINDSIGHT_API_LLM_API_KEY")
+        if not api_key and os.environ.get("HINDSIGHT_ALLOW_NO_AUTH") != "1":
             return False, "missing environment variable HINDSIGHT_API_LLM_API_KEY"
-        return False, "UNVERIFIED: hindsight_client SDK surface not verified"
+
+        base_url = (os.environ.get("HINDSIGHT_BASE_URL") or "http://localhost:8888").rstrip("/")
+        client = None
+        try:
+            client = cls(base_url=base_url, api_key=api_key, timeout=timeout)
+            client.client.get_version()
+            return True, "ok"
+        except Exception as exc:
+            return False, f"cannot reach Hindsight at {base_url}: {exc}"
+        finally:
+            if client is not None:
+                try:
+                    client.close()
+                except Exception as close_exc:
+                    print(f"warning: failed to close hindsight client: {close_exc}", file=sys.stderr)
 
     def retain(self, content: str, metadata: dict, tags: list[str], context: str) -> str:
-        raise NotImplementedError("UNVERIFIED: hindsight_client.retain signature not verified")
+        norm_tags = normalize_tags(tags)
+        doc_id = str(metadata.get("id") or "") or None
+        resp = self.client.retain(
+            bank_id=self.bank_id,
+            content=content,
+            context=context,
+            document_id=doc_id,
+            metadata=_encode_hindsight_metadata(metadata),
+            tags=norm_tags,
+        )
+        return str(doc_id or resp.operation_id or f"hindsight-{self.bank_id}-{resp.items_count}")
 
     def recall(self, query: str, tags: list[str], budget: str = "high") -> list[dict]:
-        raise NotImplementedError("UNVERIFIED: hindsight_client.recall signature not verified")
+        norm_tags = normalize_tags(tags)
+        resp = self.client.recall(
+            bank_id=self.bank_id,
+            query=query,
+            tags=norm_tags or None,
+            tags_match="all" if norm_tags else "any",
+            budget=budget,
+        )
+        results: list[dict[str, Any]] = []
+        for entry in resp.results[:5]:
+            meta = _decode_hindsight_metadata(entry.metadata)
+            results.append(
+                {
+                    "id": str(meta.get("id") or entry.id),
+                    "text": entry.text,
+                    "tags": list(entry.tags or []),
+                    "metadata": meta,
+                }
+            )
+        return results
 
     def reflect(self, query: str, budget: str = "mid") -> str:
-        raise NotImplementedError("UNVERIFIED: hindsight_client.reflect signature not verified")
+        resp = self.client.reflect(
+            bank_id=self.bank_id,
+            query=query,
+            budget=budget,
+        )
+        return resp.text
 
 
 def get_backend(
-    mode: str | None = None,
+    backend_choice: str | None = None,
     allow_fallback: bool | None = None,
     store_path: Path | None = None,
     stderr: Any = None,
 ) -> MemoryBackend:
-    """Select the memory backend according to WHYGUARD_MODE and availability."""
-    import sys
-
+    """Select the memory backend from `--backend`, `WHYGUARD_BACKEND`, or `WHYGUARD_MODE`."""
     err = stderr or sys.stderr
-    selected_mode = (mode if mode is not None else os.environ.get("WHYGUARD_MODE", "")).strip().lower()
+    raw_choice = (
+        backend_choice
+        if backend_choice is not None
+        else (os.environ.get("WHYGUARD_BACKEND") or os.environ.get("WHYGUARD_MODE") or "auto")
+    )
+    selected = raw_choice.strip().lower() or "auto"
     fallback_allowed = (
         allow_fallback
         if allow_fallback is not None
         else os.environ.get("WHYGUARD_ALLOW_FALLBACK", "") == "1"
     )
 
-    if selected_mode == "mock":
-        return MockBackend(store_path=store_path)
+    if selected == "mock":
+        return MockBackend(store_path=store_path, stderr=err)
 
-    if selected_mode == "hindsight":
+    if selected == "hindsight":
         ok, reason = HindsightBackend.health_check(timeout=2.0)
         if ok:
             return HindsightBackend()
         if fallback_allowed:
             print(f"backend=mock (hindsight unavailable: {reason})", file=err)
-            return MockBackend(store_path=store_path)
+            return MockBackend(store_path=store_path, stderr=err)
         raise BackendUnavailableError(f"Hindsight backend unavailable: {reason}")
 
-    if selected_mode and selected_mode not in ("mock", "hindsight"):
-        raise BackendUnavailableError(f"Unknown WHYGUARD_MODE: {selected_mode}")
+    if selected == "auto":
+        ok, reason = HindsightBackend.health_check(timeout=2.0)
+        if ok:
+            return HindsightBackend()
+        print(f"backend=mock (hindsight unavailable: {reason})", file=err)
+        return MockBackend(store_path=store_path, stderr=err)
 
-    # Default (unset): try Hindsight with 2s timeout, fall back to MockBackend
-    ok, reason = HindsightBackend.health_check(timeout=2.0)
-    if ok:
-        return HindsightBackend()
-    print(f"backend=mock (hindsight unavailable: {reason})", file=err)
-    return MockBackend(store_path=store_path)
+    raise BackendUnavailableError(f"Unknown backend selection: {selected}")

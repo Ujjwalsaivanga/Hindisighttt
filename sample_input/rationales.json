@@ -1,22 +1,61 @@
 {
   "rationales": [
     {
+      "id": "whyguard-calculate_backoff-a1b2c3d4",
+      "repo": "whyguard",
       "file": "payments/retry.py",
       "function": "calculate_backoff",
+      "line_range": [12, 34],
       "reason": "Exponential backoff added after incident INC-4421 to avoid thundering herd on the payment gateway.",
       "constraint": "Total wait must stay under 30s to avoid checkout timeout.",
       "source": "INC-4421 postmortem",
       "author": "jane.doe@example.com",
-      "review_after": "2025-06-01"
+      "created_at": "2024-11-04T10:00:00Z",
+      "review_after": "2025-06-01",
+      "related": [],
+      "status": "active"
     },
     {
+      "repo": "whyguard",
       "file": "auth/token_cache.py",
       "function": "cache_ttl",
+      "line_range": [8, 25],
       "reason": "TTL capped at 5 minutes because stale tokens caused 401 storms during the 2024 login outage.",
       "constraint": "TTL must not exceed 300 seconds.",
       "source": "auth outage review",
       "author": "sam.lee@example.com",
-      "review_after": "2026-12-01"
+      "created_at": "2024-11-10T09:00:00Z",
+      "review_after": "2026-12-30",
+      "related": [],
+      "status": "active"
+    },
+    {
+      "repo": "whyguard",
+      "file": "orders/idempotency.py",
+      "function": "dedupe_window",
+      "line_range": [15, 42],
+      "reason": "Preserve idempotency keys long enough to absorb retried checkout requests.",
+      "constraint": "Dedupe window must be at least 10 minutes.",
+      "source": "checkout retry review",
+      "author": "alex.chen@example.com",
+      "created_at": "2025-01-15T14:30:00Z",
+      "review_after": "2027-01-15",
+      "related": ["whyguard-calculate_backoff-a1b2c3d4"],
+      "status": "active"
+    },
+    {
+      "repo": "whyguard",
+      "file": "orders/idempotency.py",
+      "function": "dedupe_window",
+      "line_range": [15, 42],
+      "reason": "Keep Redis idempotency cache bounded under peak order bursts.",
+      "constraint": "Dedupe window must not exceed 5 minutes.",
+      "source": "cache capacity audit",
+      "author": "priya.nair@example.com",
+      "created_at": "2025-02-01T11:00:00Z",
+      "review_after": "2027-02-01",
+      "related": [],
+      "status": "active"
     }
   ]
 }
