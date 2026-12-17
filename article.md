@@ -160,5 +160,5 @@ Third, honesty about verification boundaries matters. We installed `hindsight-cl
 
 Bolted-on vector search only finds text chunks that look similar to a query; it cannot reason about whether a new operational fact invalidates an old safeguard. Hindsight treats memory as a first-class system with structured tagging on `retain`, scoped filtering on `recall`, and synthesis on `reflect`—the exact primitives code rationale memory needs. You can explore the upstream engine in the [Hindsight GitHub repository](https://github.com/vectorize-io/hindsight), check the API workflows in the [Hindsight documentation](https://hindsight.vectorize.io/), or read the concepts behind it in [Vectorize's guide to agent memory](https://vectorize.io/what-is-agent-memory).
 
-Repo: [WhyGuard on GitHub](YOUR_REPO_URL)
+Repo: [WhyGuard on GitHub](https://github.com/Ujjwalsaivanga/Hindisighttt)
 [Demo](YOUR_VIDEO_URL)
