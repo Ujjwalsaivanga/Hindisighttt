@@ -1,0 +1,3 @@
+# YouTube Thumbnail Prompt (Google Nano Banana)
+
+16:9 high-contrast YouTube thumbnail using the attached team photo as the subject on the right side with clean studio edge lighting, subtly desaturated background. On the left side, place a crisp dark-slate code editor card showing a glowing red terminal badge reading `RISK` above a faded amber stamp reading `OBSOLETE` with a crossed-out `30s` line, representing the idea that every code reason has a lifespan. Bold, ultra-clean white sans-serif headline text in the upper-left corner with a subtle dark drop shadow, maximum three words: `REASONS EXPIRE TOO`. High contrast, crisp composition, legible at small mobile thumbnail sizes, no logos, no clutter.
