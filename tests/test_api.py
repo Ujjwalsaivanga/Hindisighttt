@@ -52,6 +52,12 @@ class TestWhyGuardHTTPAPI(unittest.TestCase):
                 self.assertEqual(health["status"], "ok")
                 self.assertEqual(health["backend"], "mock")
 
+                # 1b. GET / HTML dashboard -> 200
+                with urllib.request.urlopen(f"{base}/", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    html_body = resp.read().decode("utf-8")
+                self.assertIn("WhyGuard", html_body)
+
                 # 2. POST /ingest -> 200
                 sample = (REPO_ROOT / "sample_input" / "rationales.json").read_bytes()
                 code, ingested = _http_json(f"{base}/ingest", method="POST", body=sample)

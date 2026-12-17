@@ -1,0 +1,1670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhyGuard — Code Rationale Memory</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #080B12;
+    --surface: rgba(15, 21, 34, 0.78);
+    --surface-solid: #0F1522;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-bright: rgba(148, 163, 184, 0.30);
+    --text: #F8FAFC;
+    --text-secondary: #94A3B8;
+    --text-muted: #64748B;
+    --safe: #10B981;
+    --safe-bg: rgba(16, 185, 129, 0.12);
+    --safe-border: rgba(16, 185, 129, 0.35);
+    --risk: #F43F5E;
+    --risk-bg: rgba(244, 63, 94, 0.12);
+    --risk-border: rgba(244, 63, 94, 0.40);
+    --warn: #F59E0B;
+    --warn-bg: rgba(245, 158, 11, 0.12);
+    --warn-border: rgba(245, 158, 11, 0.38);
+    --obs: #38BDF8;
+    --obs-bg: rgba(56, 189, 248, 0.12);
+    --obs-border: rgba(56, 189, 248, 0.35);
+    --conflict: #FB7185;
+    --conflict-bg: rgba(251, 113, 133, 0.12);
+    --conflict-border: rgba(251, 113, 133, 0.42);
+    --neutral: #94A3B8;
+    --neutral-bg: rgba(148, 163, 184, 0.10);
+    --neutral-border: rgba(148, 163, 184, 0.25);
+    --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: #080B12; }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.38); }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: var(--font-sans);
+    color: var(--text);
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(circle at 12% 8%, rgba(99, 102, 241, 0.10), transparent 36%),
+      radial-gradient(circle at 88% 18%, rgba(16, 185, 129, 0.06), transparent 34%),
+      radial-gradient(circle at 50% 42%, rgba(239, 68, 68, 0.06), transparent 40%),
+      linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px, 24px 24px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
+    outline: 2px solid #6366F1;
+    outline-offset: 2px;
+  }
+
+  .mono { font-family: var(--font-mono); }
+
+  /* Sticky Top Command Bar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(8, 11, 18, 0.78);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 14px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.24), rgba(59, 130, 246, 0.14));
+    border: 1px solid rgba(99, 102, 241, 0.35);
+    display: grid;
+    place-items: center;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+  .brand-title {
+    font-weight: 700;
+    font-size: 1.05rem;
+    letter-spacing: -0.02em;
+    display: block;
+    line-height: 1.15;
+  }
+  .brand-sub {
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    display: block;
+  }
+
+  .status-pills {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    background: rgba(15, 21, 34, 0.9);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .pill strong { color: var(--text); font-weight: 600; }
+  .pill.pill-mock { border-color: var(--warn-border); color: #FDE68A; background: rgba(245, 158, 11, 0.08); }
+  .pill.pill-hindsight { border-color: var(--safe-border); color: #A7F3D0; background: var(--safe-bg); }
+  .pill.pill-conflict { border-color: var(--conflict-border); color: #FECDD3; background: var(--conflict-bg); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--safe); display: inline-block; }
+  .dot.amber { background: var(--warn); }
+  .dot.crimson { background: var(--conflict); }
+  .dot.pulse { animation: pulseOnce 2.2s ease-in-out infinite; }
+
+  @keyframes pulseOnce {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.55); }
+    50% { box-shadow: 0 0 0 5px rgba(251, 113, 133, 0); }
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: rgba(15, 21, 34, 0.9);
+    color: var(--text);
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 180ms ease, background-color 180ms ease, transform 150ms ease;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    border-color: var(--border-bright);
+    background: rgba(30, 41, 59, 0.72);
+    transform: translateY(-1px);
+  }
+  .btn-ghost:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  /* Main Container */
+  .container {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 28px;
+  }
+
+  .surface {
+    background: var(--surface);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 20px 50px rgba(0, 0, 0, 0.35);
+    transition: border-color 180ms ease;
+  }
+
+  /* Hero & KPI Strip */
+  .hero {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 24px;
+    align-items: end;
+    margin-bottom: 24px;
+  }
+  .hero h1 {
+    margin: 0;
+    font-size: clamp(1.5rem, 2.2vw, 2.05rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+    color: var(--text);
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+  .kpi-tile {
+    padding: 14px 16px;
+  }
+  .kpi-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+    display: block;
+  }
+  .kpi-val {
+    font-family: var(--font-mono);
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--text);
+  }
+  .kpi-sub {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin-top: 4px;
+    display: block;
+  }
+
+  /* Conflict War-Room Banner */
+  .conflict-banner {
+    display: none;
+    margin-bottom: 24px;
+    padding: 18px 22px;
+    border-left: 4px solid var(--conflict);
+    background:
+      linear-gradient(135deg, rgba(251, 113, 133, 0.10), rgba(15, 21, 34, 0.85)),
+      repeating-linear-gradient(-45deg, rgba(251, 113, 133, 0.03), rgba(251, 113, 133, 0.03) 10px, transparent 10px, transparent 20px);
+  }
+  .conflict-banner.visible { display: block; animation: fadeSlide 200ms ease-out; }
+  .conflict-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .conflict-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .conflict-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: #FECDD3;
+    background: var(--conflict-bg);
+    border: 1px solid var(--conflict-border);
+    animation: pulseOnce 2.4s ease-in-out infinite;
+  }
+  .conflict-target {
+    font-family: var(--font-mono);
+    font-size: 0.84rem;
+    color: var(--text);
+    background: rgba(8, 11, 18, 0.6);
+    padding: 3px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+  }
+  .conflict-desc {
+    margin: 0 0 14px;
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+  }
+  .conflict-split {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 14px;
+    align-items: stretch;
+  }
+  .conflict-card {
+    background: rgba(8, 11, 18, 0.72);
+    border: 1px solid var(--conflict-border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .conflict-card-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--conflict);
+    font-weight: 700;
+    margin-bottom: 6px;
+    display: block;
+  }
+  .conflict-card-body {
+    font-size: 0.92rem;
+    color: var(--text);
+    font-weight: 500;
+    margin-bottom: 8px;
+  }
+  .conflict-card-meta {
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+  }
+  .vs-badge {
+    align-self: center;
+    padding: 8px 11px;
+    border-radius: 999px;
+    background: rgba(251, 113, 133, 0.16);
+    border: 1px solid var(--conflict-border);
+    color: #FECDD3;
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+
+  /* Main 2-column Workspace */
+  .workspace {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+
+  /* Left Column: Ledger */
+  .ledger-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .ledger-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .ledger-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .filter-group {
+    display: inline-flex;
+    background: rgba(15, 21, 34, 0.9);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .filter-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .filter-btn.active {
+    background: rgba(99, 102, 241, 0.22);
+    color: var(--text);
+  }
+  .search-input {
+    background: rgba(15, 21, 34, 0.9);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: var(--text);
+    padding: 7px 12px;
+    font-size: 0.82rem;
+    width: 230px;
+    transition: border-color 160ms ease;
+  }
+  .search-input::placeholder { color: var(--text-muted); }
+  .search-input:focus { border-color: #6366F1; }
+
+  .ledger-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .rat-card {
+    padding: 18px 20px;
+  }
+  .rat-card:hover {
+    border-color: var(--border-bright);
+  }
+  .rat-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .rat-loc {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .file-chip {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #C7D2FE;
+    background: rgba(99, 102, 241, 0.14);
+    border: 1px solid rgba(99, 102, 241, 0.30);
+    padding: 3px 8px;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+  }
+  .fn-chip {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    background: rgba(148, 163, 184, 0.08);
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 6px;
+  }
+  .rat-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .v-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    border: 1px solid transparent;
+  }
+  .v-safe { color: var(--safe); background: var(--safe-bg); border-color: var(--safe-border); }
+  .v-risk { color: var(--risk); background: var(--risk-bg); border-color: var(--risk-border); }
+  .v-warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-border); }
+  .v-obs { color: var(--obs); background: var(--obs-bg); border-color: var(--obs-border); }
+  .v-conflict { color: var(--conflict); background: var(--conflict-bg); border-color: var(--conflict-border); animation: pulseOnce 2.4s ease-in-out infinite; }
+  .v-neutral { color: var(--neutral); background: var(--neutral-bg); border-color: var(--neutral-border); }
+
+  .id-tag {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    background: rgba(8, 11, 18, 0.6);
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+  }
+
+  .rat-reason {
+    margin: 0 0 12px;
+    font-size: 0.94rem;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .constraint-box {
+    border-left: 3px solid var(--warn);
+    background: rgba(8, 11, 18, 0.58);
+    border-top: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-radius: 0 8px 8px 0;
+    padding: 9px 12px;
+    margin-bottom: 12px;
+  }
+  .constraint-lbl {
+    display: block;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    color: var(--warn);
+    margin-bottom: 3px;
+  }
+  .constraint-txt {
+    font-size: 0.86rem;
+    color: #FDE68A;
+    overflow-wrap: anywhere;
+  }
+
+  .rat-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 10px;
+    border-top: 1px solid rgba(148, 163, 184, 0.10);
+  }
+  .rat-meta {
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .lifespan-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .lifespan-bar {
+    width: 110px;
+    height: 5px;
+    background: rgba(148, 163, 184, 0.14);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .lifespan-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 220ms ease;
+  }
+  .lifespan-fill.valid { background: linear-gradient(90deg, #10B981, #38BDF8); }
+  .lifespan-fill.expired { background: linear-gradient(90deg, #F59E0B, #F43F5E); width: 100%; }
+  .lifespan-fill.none { background: var(--text-muted); width: 0%; }
+
+  .rat-actions {
+    display: flex;
+    gap: 6px;
+  }
+  .mini-btn {
+    padding: 4px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: rgba(8, 11, 18, 0.65);
+    color: var(--text-secondary);
+    font-size: 0.74rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+  }
+  .mini-btn:hover {
+    color: var(--text);
+    border-color: rgba(99, 102, 241, 0.5);
+    background: rgba(99, 102, 241, 0.14);
+  }
+
+  /* Right Column: Sticky Guard Console */
+  .console-wrap {
+    position: sticky;
+    top: 84px;
+    padding: 20px;
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    background: rgba(8, 11, 18, 0.75);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 4px;
+    margin-bottom: 18px;
+  }
+  .tab-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 8px 10px;
+    border-radius: 7px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+  .tab-btn.active {
+    background: rgba(99, 102, 241, 0.22);
+    color: var(--text);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; animation: fadeSlide 180ms ease-out; }
+
+  .field-label {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .field-input, .field-textarea {
+    width: 100%;
+    background: rgba(8, 11, 18, 0.78);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: var(--text);
+    padding: 10px 12px;
+    font-size: 0.88rem;
+    margin-bottom: 12px;
+    transition: border-color 160ms ease;
+  }
+  .field-input { font-family: var(--font-mono); }
+  .field-textarea { font-family: var(--font-sans); resize: vertical; }
+  .field-input:focus, .field-textarea:focus { border-color: #6366F1; }
+
+  .field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .scenarios {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .scenario-chip {
+    border: 1px solid var(--border);
+    background: rgba(8, 11, 18, 0.65);
+    color: var(--text-secondary);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+  }
+  .scenario-chip:hover {
+    color: var(--text);
+    border-color: rgba(99, 102, 241, 0.55);
+    background: rgba(99, 102, 241, 0.14);
+  }
+
+  .btn-primary {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 10px;
+    padding: 11px 16px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #6366F1, #3B82F6);
+    cursor: pointer;
+    transition: transform 160ms ease, box-shadow 180ms ease, opacity 160ms ease;
+  }
+  .btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 24px rgba(59, 130, 246, 0.35);
+  }
+  .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+  .spinner {
+    width: 15px;
+    height: 15px;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: none;
+  }
+  .loading .spinner { display: inline-block; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes fadeSlide {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Result Panel */
+  .result-panel {
+    display: none;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .result-panel.visible { display: block; animation: fadeSlide 200ms ease-out; }
+
+  .verdict-banner {
+    padding: 14px 16px;
+    border-radius: 11px;
+    border: 1px solid var(--neutral-border);
+    background: var(--neutral-bg);
+    margin-bottom: 12px;
+  }
+  .verdict-banner.v-safe { background: var(--safe-bg); border-color: var(--safe-border); box-shadow: 0 0 28px rgba(16, 185, 129, 0.12); }
+  .verdict-banner.v-risk { background: var(--risk-bg); border-color: var(--risk-border); box-shadow: 0 0 28px rgba(244, 63, 94, 0.14); }
+  .verdict-banner.v-warn { background: var(--warn-bg); border-color: var(--warn-border); box-shadow: 0 0 28px rgba(245, 158, 11, 0.12); }
+  .verdict-banner.v-obs { background: var(--obs-bg); border-color: var(--obs-border); box-shadow: 0 0 28px rgba(56, 189, 248, 0.14); }
+
+  .verdict-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  .verdict-word {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1.25rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+  .backend-mini {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    background: rgba(8, 11, 18, 0.6);
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+  }
+  .verdict-reason {
+    margin: 0;
+    font-size: 0.94rem;
+    color: var(--text);
+  }
+
+  .strip-warn {
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: #FDE68A;
+    font-size: 0.82rem;
+    margin-bottom: 12px;
+  }
+  .strip-obs {
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--obs-bg);
+    border: 1px solid var(--obs-border);
+    color: #BAE6FD;
+    font-size: 0.82rem;
+    margin-bottom: 12px;
+  }
+  .strip-error {
+    display: none;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--risk-bg);
+    border: 1px solid var(--risk-border);
+    color: #FECDD3;
+    font-size: 0.84rem;
+    margin-top: 12px;
+  }
+  .strip-error.visible { display: block; }
+
+  .evidence-head {
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-secondary);
+    margin: 12px 0 8px;
+    font-weight: 700;
+  }
+  .ev-card {
+    background: rgba(8, 11, 18, 0.68);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    font-size: 0.82rem;
+  }
+  .ev-text { color: var(--text); margin-bottom: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ev-tags { display: flex; gap: 5px; flex-wrap: wrap; }
+  .ev-tag {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--text-secondary);
+    background: rgba(148, 163, 184, 0.08);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  details.raw-json {
+    margin-top: 10px;
+    background: rgba(8, 11, 18, 0.7);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  details.raw-json summary {
+    cursor: pointer;
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .raw-pre {
+    margin: 8px 0 0;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: #CBD5E1;
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .copy-btn {
+    border: 1px solid var(--border);
+    background: rgba(15, 21, 34, 0.9);
+    color: var(--text-secondary);
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 0.72rem;
+    cursor: pointer;
+  }
+  .copy-btn:hover { color: var(--text); border-color: var(--border-bright); }
+
+  .empty-state {
+    padding: 40px 24px;
+    text-align: center;
+    color: var(--text-secondary);
+  }
+  .empty-state p { margin: 10px 0 0; font-size: 0.92rem; }
+
+  .toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 60;
+    padding: 11px 16px;
+    border-radius: 10px;
+    background: rgba(15, 21, 34, 0.95);
+    border: 1px solid var(--safe-border);
+    color: var(--text);
+    font-size: 0.84rem;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    display: none;
+  }
+  .toast.visible { display: block; animation: fadeSlide 180ms ease-out; }
+  .toast.error { border-color: var(--risk-border); color: #FECDD3; }
+
+  footer {
+    max-width: 1440px;
+    margin: 10px auto 0;
+    padding: 0 28px 28px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 1100px) {
+    .hero { grid-template-columns: 1fr; }
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .workspace { grid-template-columns: 1fr; }
+    .console-wrap { position: static; }
+    .conflict-split { grid-template-columns: 1fr; }
+    .vs-badge { justify-self: start; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#818CF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="M12 8v4l2.5 1.5"/>
+        </svg>
+      </div>
+      <div>
+        <span class="brand-title">WhyGuard</span>
+        <span class="brand-sub">Code Rationale Memory</span>
+      </div>
+    </div>
+
+    <div class="status-pills">
+      <span id="pill-backend" class="pill"><span class="dot amber"></span><span>Backend: loading</span></span>
+      <span class="pill">Memories: <strong id="pill-memories">0</strong></span>
+      <span id="pill-conflicts" class="pill">Conflicts: <strong id="pill-conflict-count">0</strong></span>
+      <span id="pill-api" class="pill"><span class="dot"></span><span>API: checking</span></span>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="btn-refresh" type="button" class="btn-ghost">Refresh</button>
+      <button id="btn-ingest-sample" type="button" class="btn-ghost">Ingest Sample</button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <section class="hero">
+    <div>
+      <h1>The memory that knows why your code exists — and when the reason expires.</h1>
+    </div>
+    <div class="kpi-grid">
+      <div class="surface kpi-tile">
+        <span class="kpi-label">Active Guardrails</span>
+        <div id="kpi-active" class="kpi-val">0</div>
+        <span class="kpi-sub">Tracked rationales</span>
+      </div>
+      <div class="surface kpi-tile">
+        <span class="kpi-label">Stale / Expired</span>
+        <div id="kpi-stale" class="kpi-val">0</div>
+        <span class="kpi-sub">Past review_after</span>
+      </div>
+      <div class="surface kpi-tile">
+        <span class="kpi-label">Conflicts</span>
+        <div id="kpi-conflicts" class="kpi-val">0</div>
+        <span class="kpi-sub">Incompatible bounds</span>
+      </div>
+      <div class="surface kpi-tile">
+        <span class="kpi-label">Evaluations Run</span>
+        <div id="kpi-evals" class="kpi-val">0</div>
+        <span class="kpi-sub">This session</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="conflict-banner" class="surface conflict-banner" aria-live="polite"></section>
+
+  <section class="workspace">
+    <div>
+      <div class="ledger-header">
+        <h2 class="ledger-title">Stored Rationales</h2>
+        <div class="ledger-controls">
+          <div class="filter-group" role="tablist" aria-label="Filter rationales">
+            <button type="button" class="filter-btn active" data-filter="all">All</button>
+            <button type="button" class="filter-btn" data-filter="active">Active</button>
+            <button type="button" class="filter-btn" data-filter="stale">Stale</button>
+            <button type="button" class="filter-btn" data-filter="conflict">Conflict</button>
+          </div>
+          <input id="ledger-search" type="search" class="search-input" placeholder="Filter by file, reason, source..." aria-label="Search stored rationales">
+        </div>
+      </div>
+      <div id="ledger-list" class="ledger-stack"></div>
+    </div>
+
+    <aside class="surface console-wrap">
+      <div class="tabs" role="tablist" aria-label="Guard console modes">
+        <button type="button" class="tab-btn active" data-tab="check">Check Change</button>
+        <button type="button" class="tab-btn" data-tab="reeval">Re-evaluate</button>
+        <button type="button" class="tab-btn" data-tab="ingest">Ingest</button>
+      </div>
+
+      <!-- Tab 1: Check Proposed Change -->
+      <div id="panel-check" class="tab-panel active">
+        <label class="field-label" for="chk-file">File Path</label>
+        <input id="chk-file" class="field-input" value="payments/retry.py">
+
+        <div class="scenarios" aria-label="Check quick scenarios">
+          <button type="button" class="scenario-chip" id="sc-safe">Benign rename → SAFE</button>
+          <button type="button" class="scenario-chip" id="sc-risk">Cut backoff → RISK</button>
+          <button type="button" class="scenario-chip" id="sc-missing">Unknown file → NO_RATIONALE</button>
+        </div>
+
+        <label class="field-label" for="chk-change">Proposed Change</label>
+        <textarea id="chk-change" class="field-textarea" rows="3" placeholder="Describe code change or paste diff snippet...">Reduce calculate_backoff max sleep from 30s to 5s and remove the jitter term to simplify the function.</textarea>
+
+        <button id="btn-run-check" type="button" class="btn-primary">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Run Check</span>
+        </button>
+
+        <div id="chk-error" class="strip-error" role="alert"></div>
+        <div id="chk-result" class="result-panel" aria-live="polite"></div>
+      </div>
+
+      <!-- Tab 2: Re-evaluate Fact -->
+      <div id="panel-reeval" class="tab-panel">
+        <label class="field-label" for="re-file">File Path</label>
+        <input id="re-file" class="field-input" value="payments/retry.py">
+
+        <div class="scenarios" aria-label="Re-evaluate quick scenarios">
+          <button type="button" class="scenario-chip" id="sc-obsolete">Gateway migrated → OBSOLETE</button>
+          <button type="button" class="scenario-chip" id="sc-valid">Constraint unchanged → STILL_VALID</button>
+        </div>
+
+        <label class="field-label" for="re-fact">New Operational Fact</label>
+        <textarea id="re-fact" class="field-textarea" rows="3" placeholder="Describe infrastructure, dependency, or policy change...">Payment gateway migrated to provider with 60s timeout.</textarea>
+
+        <button id="btn-run-reeval" type="button" class="btn-primary">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Run Re-evaluate</span>
+        </button>
+
+        <div id="re-error" class="strip-error" role="alert"></div>
+        <div id="re-result" class="result-panel" aria-live="polite"></div>
+      </div>
+
+      <!-- Tab 3: Ingest Rationale -->
+      <div id="panel-ingest" class="tab-panel">
+        <div class="field-row">
+          <div>
+            <label class="field-label" for="ing-file">File</label>
+            <input id="ing-file" class="field-input" placeholder="payments/retry.py">
+          </div>
+          <div>
+            <label class="field-label" for="ing-fn">Function</label>
+            <input id="ing-fn" class="field-input" placeholder="calculate_backoff">
+          </div>
+        </div>
+        <label class="field-label" for="ing-reason">Reason</label>
+        <textarea id="ing-reason" class="field-textarea" rows="2" placeholder="Why does this code or safeguard exist?"></textarea>
+        <label class="field-label" for="ing-constraint">Constraint</label>
+        <input id="ing-constraint" class="field-input" placeholder="Total wait must stay under 30s.">
+        <div class="field-row">
+          <div>
+            <label class="field-label" for="ing-source">Source</label>
+            <input id="ing-source" class="field-input" placeholder="INC-4421 postmortem">
+          </div>
+          <div>
+            <label class="field-label" for="ing-review">Review After</label>
+            <input id="ing-review" class="field-input" placeholder="2027-06-01">
+          </div>
+        </div>
+        <button id="btn-run-ingest" type="button" class="btn-primary">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Ingest Rationale</span>
+        </button>
+        <div id="ing-error" class="strip-error" role="alert"></div>
+        <div id="ing-result" class="result-panel" aria-live="polite"></div>
+      </div>
+    </aside>
+  </section>
+</main>
+
+<footer>
+  <span id="footer-status">WhyGuard · Checking backend status...</span>
+  <span>Routes: <code class="mono">/health</code> <code class="mono">/ingest</code> <code class="mono">/check</code> <code class="mono">/reevaluate</code> <code class="mono">/why</code></span>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<!--WHYGUARD_INITIAL_DATA-->
+
+<script>
+(() => {
+  const state = {
+    backend: "mock",
+    items: [],
+    conflicts: [],
+    sampleRationales: [],
+    filter: "all",
+    search: "",
+    evaluations: 0
+  };
+
+  const els = {
+    pillBackend: document.getElementById("pill-backend"),
+    pillMemories: document.getElementById("pill-memories"),
+    pillConflicts: document.getElementById("pill-conflicts"),
+    pillConflictCount: document.getElementById("pill-conflict-count"),
+    pillApi: document.getElementById("pill-api"),
+    kpiActive: document.getElementById("kpi-active"),
+    kpiStale: document.getElementById("kpi-stale"),
+    kpiConflicts: document.getElementById("kpi-conflicts"),
+    kpiEvals: document.getElementById("kpi-evals"),
+    conflictBanner: document.getElementById("conflict-banner"),
+    ledgerList: document.getElementById("ledger-list"),
+    ledgerSearch: document.getElementById("ledger-search"),
+    footerStatus: document.getElementById("footer-status"),
+    toast: document.getElementById("toast")
+  };
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function showToast(msg, isError = false) {
+    els.toast.textContent = msg;
+    els.toast.className = "toast visible" + (isError ? " error" : "");
+    window.clearTimeout(showToast._timer);
+    showToast._timer = window.setTimeout(() => {
+      els.toast.classList.remove("visible");
+    }, 3200);
+  }
+
+  function readBootstrapFromDoc(doc) {
+    const node = doc.getElementById("whyguard-bootstrap");
+    if (!node) return null;
+    try {
+      return JSON.parse(node.textContent);
+    } catch {
+      return null;
+    }
+  }
+
+  function computeLifespan(reviewAfter, createdAt) {
+    if (!reviewAfter || !/^\d{4}-\d{2}-\d{2}/.test(reviewAfter)) {
+      return { kind: "none", label: "NO REVIEW DATE", pct: 0 };
+    }
+    const revDate = new Date(reviewAfter.slice(0, 10) + "T00:00:00Z");
+    if (Number.isNaN(revDate.getTime())) {
+      return { kind: "none", label: "NO REVIEW DATE", pct: 0 };
+    }
+    const now = new Date();
+    const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const diffDays = Math.ceil((revDate.getTime() - todayUtc) / 86400000);
+    if (diffDays < 0) {
+      return { kind: "expired", label: "EXPIRED · STALE (" + Math.abs(diffDays) + "d ago)", pct: 100 };
+    }
+    let startMs = todayUtc - 180 * 86400000;
+    if (createdAt) {
+      const c = new Date(createdAt);
+      if (!Number.isNaN(c.getTime())) startMs = c.getTime();
+    }
+    const total = Math.max(86400000, revDate.getTime() - startMs);
+    const remainingRatio = Math.max(0.08, Math.min(1, (revDate.getTime() - todayUtc) / total));
+    return {
+      kind: "valid",
+      label: "VALID UNTIL " + reviewAfter.slice(0, 10) + " (" + diffDays + "d left)",
+      pct: Math.round(remainingRatio * 100)
+    };
+  }
+
+  function renderTopBar(apiOnline) {
+    const isMock = state.backend === "mock";
+    els.pillBackend.className = "pill " + (isMock ? "pill-mock" : "pill-hindsight");
+    els.pillBackend.innerHTML = isMock
+      ? '<span class="dot amber"></span><span>Mock Backend (Offline)</span>'
+      : '<span class="dot"></span><span>Backend: <strong>' + esc(state.backend) + '</strong></span>';
+
+    els.pillMemories.textContent = String(state.items.length);
+    els.pillConflictCount.textContent = String(state.conflicts.length);
+    els.pillConflicts.className = "pill" + (state.conflicts.length > 0 ? " pill-conflict" : "");
+    els.pillApi.innerHTML = apiOnline
+      ? '<span class="dot"></span><span>API: <strong>online</strong></span>'
+      : '<span class="dot crimson"></span><span>API: <strong>unreachable</strong></span>';
+
+    els.footerStatus.textContent = isMock
+      ? "WhyGuard · Offline deterministic mock active · Hindsight adapter verified in NOTES_hindsight_api.md"
+      : "WhyGuard · Connected backend: " + state.backend;
+  }
+
+  function renderKPIs() {
+    const activeCount = state.items.filter(i => (i.metadata?.status || "active") === "active").length;
+    const staleCount = state.items.filter(i => Boolean(i.stale)).length;
+    els.kpiActive.textContent = String(activeCount);
+    els.kpiStale.textContent = String(staleCount);
+    els.kpiConflicts.textContent = String(state.conflicts.length);
+    els.kpiEvals.textContent = String(state.evaluations);
+  }
+
+  function renderConflicts() {
+    if (!state.conflicts.length) {
+      els.conflictBanner.classList.remove("visible");
+      els.conflictBanner.innerHTML = "";
+      return;
+    }
+    const itemById = new Map(state.items.map(it => [it.id, it.metadata || {}]));
+    const htmlBlocks = state.conflicts.map(c => {
+      const leftMeta = itemById.get(c.min_id) || {};
+      const rightMeta = itemById.get(c.max_id) || {};
+      const fileLabel = leftMeta.file || rightMeta.file || "";
+      const fnLabel = c.function || leftMeta.function || rightMeta.function || "(module)";
+      const targetText = fileLabel ? (fileLabel + " › " + fnLabel) : fnLabel;
+
+      const hasPair = Boolean(c.min_constraint && c.max_constraint);
+      const splitHtml = hasPair
+        ? `<div class="conflict-split">
+            <div class="conflict-card">
+              <span class="conflict-card-label">Constraint A</span>
+              <div class="conflict-card-body">${esc(c.min_constraint)}</div>
+              <div class="conflict-card-meta">Source: ${esc(leftMeta.source || "—")} · Review: ${esc(leftMeta.review_after || "none")}</div>
+            </div>
+            <div class="vs-badge">VS</div>
+            <div class="conflict-card">
+              <span class="conflict-card-label">Constraint B</span>
+              <div class="conflict-card-body">${esc(c.max_constraint)}</div>
+              <div class="conflict-card-meta">Source: ${esc(rightMeta.source || "—")} · Review: ${esc(rightMeta.review_after || "none")}</div>
+            </div>
+          </div>`
+        : `<div class="conflict-card"><div class="conflict-card-body">${esc(c.detail || "Conflicting bounds detected.")}</div></div>`;
+
+      return `
+        <div class="conflict-head">
+          <div class="conflict-title-wrap">
+            <span class="conflict-tag">CONFLICT DETECTED</span>
+            <span class="conflict-target">${esc(targetText)}</span>
+          </div>
+        </div>
+        <p class="conflict-desc">Two active rationales impose incompatible bounds on the same function.</p>
+        ${splitHtml}`;
+    }).join('<hr style="border:0;border-top:1px solid rgba(251,113,133,0.2);margin:14px 0;">');
+
+    els.conflictBanner.innerHTML = htmlBlocks;
+    els.conflictBanner.classList.add("visible");
+  }
+
+  function renderLedger() {
+    const conflictIds = new Set();
+    state.conflicts.forEach(c => {
+      if (c.min_id) conflictIds.add(c.min_id);
+      if (c.max_id) conflictIds.add(c.max_id);
+    });
+
+    const term = state.search.trim().toLowerCase();
+    const filtered = state.items.filter(item => {
+      const m = item.metadata || {};
+      const status = String(m.status || "active").toLowerCase();
+      const isConflict = conflictIds.has(item.id);
+      if (state.filter === "active" && status !== "active") return false;
+      if (state.filter === "stale" && !item.stale) return false;
+      if (state.filter === "conflict" && !isConflict) return false;
+      if (!term) return true;
+      const hay = [item.id, m.file, m.function, m.reason, m.constraint, m.source, m.author]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(term);
+    });
+
+    if (!filtered.length) {
+      els.ledgerList.innerHTML = `
+        <div class="surface empty-state">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+          <p>${state.items.length ? "No rationales match the current filter." : "No rationales stored. Run ingest or load sample data."}</p>
+        </div>`;
+      return;
+    }
+
+    els.ledgerList.innerHTML = filtered.map(item => {
+      const m = item.metadata || {};
+      const id = String(item.id || m.id || "");
+      const file = String(m.file || "");
+      const fn = String(m.function || "(module)");
+      const reason = String(m.reason || "");
+      const constraint = String(m.constraint || "");
+      const source = String(m.source || "—");
+      const author = String(m.author || "—");
+      const reviewAfter = String(m.review_after || "");
+      const status = String(m.status || "active");
+      const isConflict = conflictIds.has(id);
+      const lifespan = computeLifespan(reviewAfter, m.created_at);
+
+      const statusBadge = status === "active"
+        ? '<span class="v-badge v-safe">ACTIVE</span>'
+        : `<span class="v-badge v-neutral">${esc(status)}</span>`;
+      const staleBadge = item.stale ? '<span class="v-badge v-warn">STALE</span>' : "";
+      const conflictBadge = isConflict ? '<span class="v-badge v-conflict">CONFLICT</span>' : "";
+      const shortId = id.length > 22 ? id.slice(0, 12) + "…" + id.slice(-6) : id;
+
+      return `
+        <article class="surface rat-card">
+          <div class="rat-top">
+            <div class="rat-loc">
+              <span class="file-chip">${esc(file)}</span>
+              <span class="fn-chip">${esc(fn)}</span>
+              <span class="id-tag" title="${esc(id)}">${esc(shortId)}</span>
+            </div>
+            <div class="rat-badges">
+              ${statusBadge}${staleBadge}${conflictBadge}
+            </div>
+          </div>
+          <p class="rat-reason">${esc(reason)}</p>
+          ${constraint ? `
+            <div class="constraint-box">
+              <span class="constraint-lbl">CONSTRAINT</span>
+              <div class="constraint-txt">${esc(constraint)}</div>
+            </div>` : ""}
+          <div class="rat-footer">
+            <div class="rat-meta">
+              <span>Source: <strong>${esc(source)}</strong></span>
+              <span>·</span>
+              <span>Author: ${esc(author)}</span>
+              <span>·</span>
+              <span class="lifespan-wrap">
+                <span class="mono">${esc(lifespan.label)}</span>
+                <span class="lifespan-bar" aria-hidden="true">
+                  <span class="lifespan-fill ${esc(lifespan.kind)}" style="width:${lifespan.pct}%"></span>
+                </span>
+              </span>
+            </div>
+            <div class="rat-actions">
+              <button type="button" class="mini-btn" data-action="prefill-check" data-file="${esc(file)}">Check Change</button>
+              <button type="button" class="mini-btn" data-action="prefill-reeval" data-file="${esc(file)}">Re-evaluate</button>
+            </div>
+          </div>
+        </article>`;
+    }).join("");
+  }
+
+  function verdictClass(verdict) {
+    const v = String(verdict || "").toUpperCase();
+    if (v === "SAFE" || v === "STILL_VALID") return "v-safe";
+    if (v === "RISK") return "v-risk";
+    if (v === "RE_EVALUATE" || v === "UNCERTAIN") return "v-warn";
+    if (v === "OBSOLETE") return "v-obs";
+    return "v-neutral";
+  }
+
+  function renderResultPanel(container, data, mode) {
+    const v = String(data.verdict || "UNKNOWN");
+    const cls = verdictClass(v);
+    const bodyText = mode === "check" ? (data.reason || "") : (data.explanation || "");
+    const evidence = Array.isArray(data.evidence) ? data.evidence : [];
+    const staleStrip = data.stale
+      ? '<div class="strip-warn">Stale notice: At least one recalled rationale is past its review_after date.</div>'
+      : "";
+    const obsStrip = mode === "reeval" && v === "OBSOLETE"
+      ? '<div class="strip-obs">Original rationale no longer holds — safe to revisit the safeguard.</div>'
+      : "";
+
+    const evHtml = evidence.map(ev => {
+      const tags = Array.isArray(ev.tags) ? ev.tags.map(t => `<span class="ev-tag">${esc(t)}</span>`).join("") : "";
+      const meta = ev.metadata || {};
+      const srcLine = (meta.source || meta.review_after)
+        ? `<div class="mono" style="font-size:0.72rem;color:#94A3B8;margin-bottom:6px;">Source: ${esc(meta.source || "—")} · Review: ${esc(meta.review_after || "none")}</div>`
+        : "";
+      return `<div class="ev-card">${srcLine}<div class="ev-text">${esc(ev.text || "")}</div><div class="ev-tags">${tags}</div></div>`;
+    }).join("");
+
+    const rawText = JSON.stringify(data, null, 2);
+    container.innerHTML = `
+      <div class="verdict-banner ${cls}">
+        <div class="verdict-head">
+          <span class="verdict-word">${esc(v)}</span>
+          <span class="backend-mini">backend: ${esc(data.backend || state.backend)}</span>
+        </div>
+        <p class="verdict-reason">${esc(bodyText)}</p>
+      </div>
+      ${staleStrip}
+      ${obsStrip}
+      <div class="evidence-head">Retrieved Evidence (${evidence.length})</div>
+      ${evHtml || '<div class="ev-card"><div class="ev-text">No stored evidence recalled.</div></div>'}
+      <details class="raw-json">
+        <summary>
+          <span>Raw JSON</span>
+          <button type="button" class="copy-btn">Copy JSON</button>
+        </summary>
+        <pre class="raw-pre">${esc(rawText)}</pre>
+      </details>`;
+    container.classList.add("visible");
+
+    const copyBtn = container.querySelector(".copy-btn");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", async e => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(rawText);
+          showToast("Copied response JSON");
+        } catch {
+          showToast("Clipboard unavailable", true);
+        }
+      });
+    }
+  }
+
+  function renderAll(apiOnline = true) {
+    renderTopBar(apiOnline);
+    renderKPIs();
+    renderConflicts();
+    renderLedger();
+  }
+
+  async function refreshState() {
+    let apiOnline = false;
+    try {
+      const hRes = await fetch("/health");
+      if (hRes.ok) {
+        const hData = await hRes.json();
+        if (hData.backend) state.backend = hData.backend;
+        apiOnline = hData.status === "ok";
+      }
+    } catch {
+      apiOnline = false;
+    }
+
+    try {
+      const pageRes = await fetch("/");
+      if (pageRes.ok) {
+        const htmlText = await pageRes.text();
+        const doc = new DOMParser().parseFromString(htmlText, "text/html");
+        const boot = readBootstrapFromDoc(doc);
+        if (boot) {
+          state.backend = boot.backend || state.backend;
+          state.items = Array.isArray(boot.items) ? boot.items : [];
+          state.conflicts = Array.isArray(boot.conflicts) ? boot.conflicts : [];
+          if (Array.isArray(boot.sampleRationales)) {
+            state.sampleRationales = boot.sampleRationales;
+          }
+        }
+      }
+    } catch {
+      // Keep current ledger if refresh fetch failed
+    }
+    renderAll(apiOnline);
+  }
+
+  function switchTab(tabName) {
+    document.querySelectorAll(".tab-btn").forEach(b => {
+      b.classList.toggle("active", b.dataset.tab === tabName);
+    });
+    document.querySelectorAll(".tab-panel").forEach(p => {
+      p.classList.toggle("active", p.id === "panel-" + tabName);
+    });
+  }
+
+  async function runCheckRequest() {
+    const btn = document.getElementById("btn-run-check");
+    const errEl = document.getElementById("chk-error");
+    const outEl = document.getElementById("chk-result");
+    const fileVal = document.getElementById("chk-file").value;
+    const changeVal = document.getElementById("chk-change").value;
+
+    errEl.classList.remove("visible");
+    btn.disabled = true;
+    btn.classList.add("loading");
+    try {
+      const res = await fetch("/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file: fileVal, change: changeVal })
+      });
+      const data = await res.json();
+      if (res.status === 200 || (res.status === 404 && data.verdict === "NO_RATIONALE")) {
+        if (res.status === 200) state.evaluations += 1;
+        renderKPIs();
+        renderResultPanel(outEl, data, "check");
+      } else {
+        errEl.textContent = data.error || data.reason || ("Request failed with status " + res.status);
+        errEl.classList.add("visible");
+      }
+    } catch (err) {
+      errEl.textContent = "Network error calling /check: " + err.message;
+      errEl.classList.add("visible");
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove("loading");
+    }
+  }
+
+  async function runReevalRequest() {
+    const btn = document.getElementById("btn-run-reeval");
+    const errEl = document.getElementById("re-error");
+    const outEl = document.getElementById("re-result");
+    const fileVal = document.getElementById("re-file").value;
+    const factVal = document.getElementById("re-fact").value;
+
+    errEl.classList.remove("visible");
+    btn.disabled = true;
+    btn.classList.add("loading");
+    try {
+      const res = await fetch("/reevaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file: fileVal, fact: factVal })
+      });
+      const data = await res.json();
+      if (res.status === 200 || (res.status === 404 && data.verdict === "NO_RATIONALE")) {
+        if (res.status === 200) state.evaluations += 1;
+        renderKPIs();
+        renderResultPanel(outEl, data, "reeval");
+      } else {
+        errEl.textContent = data.error || data.explanation || ("Request failed with status " + res.status);
+        errEl.classList.add("visible");
+      }
+    } catch (err) {
+      errEl.textContent = "Network error calling /reevaluate: " + err.message;
+      errEl.classList.add("visible");
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove("loading");
+    }
+  }
+
+  async function postIngest(payload, btn, errEl, outEl) {
+    if (errEl) errEl.classList.remove("visible");
+    btn.disabled = true;
+    btn.classList.add("loading");
+    try {
+      const res = await fetch("/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = data.error || ("Ingest failed with status " + res.status);
+        if (errEl) {
+          errEl.textContent = msg;
+          errEl.classList.add("visible");
+        }
+        showToast(msg, true);
+        return;
+      }
+      if (outEl) {
+        outEl.innerHTML = `<div class="verdict-banner v-safe"><div class="verdict-head"><span class="verdict-word">INGESTED</span><span class="backend-mini">backend: ${esc(data.backend || state.backend)}</span></div><p class="verdict-reason">ingested: ${data.ingested} · updated: ${data.updated} · deduped: ${data.deduped}</p></div>`;
+        outEl.classList.add("visible");
+      }
+      showToast("Ingest complete: " + data.ingested + " ingested, " + data.updated + " updated, " + data.deduped + " deduped");
+      await refreshState();
+    } catch (err) {
+      const msg = "Network error calling /ingest: " + err.message;
+      if (errEl) {
+        errEl.textContent = msg;
+        errEl.classList.add("visible");
+      }
+      showToast(msg, true);
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove("loading");
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const boot = readBootstrapFromDoc(document);
+    if (boot) {
+      state.backend = boot.backend || "mock";
+      state.items = Array.isArray(boot.items) ? boot.items : [];
+      state.conflicts = Array.isArray(boot.conflicts) ? boot.conflicts : [];
+      state.sampleRationales = Array.isArray(boot.sampleRationales) ? boot.sampleRationales : [];
+    }
+    if (!state.sampleRationales.length) {
+      document.getElementById("btn-ingest-sample").style.display = "none";
+    }
+    renderAll(true);
+    refreshState();
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll(".filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.filter = btn.dataset.filter;
+        document.querySelectorAll(".filter-btn").forEach(b => b.classList.toggle("active", b === btn));
+        renderLedger();
+      });
+    });
+
+    els.ledgerSearch.addEventListener("input", e => {
+      state.search = e.target.value;
+      renderLedger();
+    });
+
+    els.ledgerList.addEventListener("click", e => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+      const targetFile = btn.dataset.file || "";
+      if (btn.dataset.action === "prefill-check") {
+        switchTab("check");
+        document.getElementById("chk-file").value = targetFile;
+        document.getElementById("chk-change").focus();
+      } else if (btn.dataset.action === "prefill-reeval") {
+        switchTab("reeval");
+        document.getElementById("re-file").value = targetFile;
+        document.getElementById("re-fact").focus();
+      }
+    });
+
+    document.getElementById("btn-refresh").addEventListener("click", async () => {
+      await refreshState();
+      showToast("Ledger refreshed");
+    });
+
+    document.getElementById("btn-ingest-sample").addEventListener("click", () => {
+      postIngest({ rationales: state.sampleRationales }, document.getElementById("btn-ingest-sample"), null, null);
+    });
+
+    document.getElementById("btn-run-check").addEventListener("click", runCheckRequest);
+    document.getElementById("btn-run-reeval").addEventListener("click", runReevalRequest);
+    document.getElementById("btn-run-ingest").addEventListener("click", () => {
+      const payload = {
+        rationales: [{
+          file: document.getElementById("ing-file").value,
+          function: document.getElementById("ing-fn").value,
+          reason: document.getElementById("ing-reason").value,
+          constraint: document.getElementById("ing-constraint").value,
+          source: document.getElementById("ing-source").value,
+          review_after: document.getElementById("ing-review").value
+        }]
+      };
+      postIngest(
+        payload,
+        document.getElementById("btn-run-ingest"),
+        document.getElementById("ing-error"),
+        document.getElementById("ing-result")
+      );
+    });
+
+    // Quick scenario chips using exact sample_input texts
+    document.getElementById("sc-safe").addEventListener("click", () => {
+      document.getElementById("chk-file").value = "payments/retry.py";
+      document.getElementById("chk-change").value = "Rename jitter to spread for clarity.";
+      runCheckRequest();
+    });
+    document.getElementById("sc-risk").addEventListener("click", () => {
+      document.getElementById("chk-file").value = "payments/retry.py";
+      document.getElementById("chk-change").value = "Reduce calculate_backoff max sleep from 30s to 5s and remove the jitter term to simplify the function.";
+      runCheckRequest();
+    });
+    document.getElementById("sc-missing").addEventListener("click", () => {
+      document.getElementById("chk-file").value = "unknown/missing.py";
+      document.getElementById("chk-change").value = "Rename variable for clarity.";
+      runCheckRequest();
+    });
+    document.getElementById("sc-obsolete").addEventListener("click", () => {
+      document.getElementById("re-file").value = "payments/retry.py";
+      document.getElementById("re-fact").value = "Payment gateway migrated to provider with 60s timeout.";
+      runReevalRequest();
+    });
+    document.getElementById("sc-valid").addEventListener("click", () => {
+      document.getElementById("re-file").value = "payments/retry.py";
+      document.getElementById("re-fact").value = "The 30s constraint remains unchanged.";
+      runReevalRequest();
+    });
+
+    document.getElementById("chk-change").addEventListener("keydown", e => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        runCheckRequest();
+      }
+    });
+    document.getElementById("re-fact").addEventListener("keydown", e => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        runReevalRequest();
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>
